@@ -102,8 +102,21 @@ function parseSpec(spec) {
   return out;
 }
 
-function load(key, fallback) { try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; } }
-function save(key, val) { try { localStorage.setItem(key, val); } catch {} }
+// Settings are kept in a cookie (1 year) and mirrored to localStorage; whichever survives is used.
+const cookieName = key => key.replace(/\W/g, '_');
+function readCookie(key) {
+  const m = document.cookie.match(new RegExp('(?:^|; )' + cookieName(key) + '=([^;]*)'));
+  return m ? decodeURIComponent(m[1]) : null;
+}
+function load(key, fallback) {
+  const c = readCookie(key);
+  if (c !== null) return c;
+  try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; }
+}
+function save(key, val) {
+  document.cookie = `${cookieName(key)}=${encodeURIComponent(val)}; max-age=31536000; path=${location.pathname.replace(/[^/]*$/, '')}; SameSite=Lax` + (location.protocol === 'https:' ? '; Secure' : '');
+  try { localStorage.setItem(key, val); } catch {}
+}
 
 let spec = load('timerz.spec', DEFAULT_SPEC);
 let timers;
