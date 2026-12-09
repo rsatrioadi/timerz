@@ -26,7 +26,9 @@
   button { font: inherit; font-size: 1.05rem; padding: 12px 22px; border-radius: 10px; border: 1px solid var(--border); background: var(--card); color: var(--fg); cursor: pointer; }
   button.primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; min-width: 180px; }
   button:disabled { opacity: .4; cursor: default; }
-  .total { font-size: .8rem; color: var(--muted); margin: 0 0 6px; }
+  .total { font-size: .8rem; color: var(--muted); margin: 0 0 6px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  button.link { font-size: .8rem; padding: 2px 4px; border: 0; background: none; color: var(--muted); text-decoration: underline; text-underline-offset: 2px; }
+  button.link:hover { color: var(--accent); }
   ol { list-style: none; padding: 0; margin: 0 0 24px; display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; }
   li { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; font-size: .85rem; text-align: center; font-variant-numeric: tabular-nums; cursor: pointer; user-select: none; }
   li:hover { border-color: var(--accent); }
@@ -59,7 +61,7 @@
   <label class="opt"><input type="checkbox" id="autoNext"> Auto-start next timer</label>
   <div class="confirm" id="confirm"></div>
 
-  <div class="total" id="total"></div>
+  <div class="total"><span id="total"></span><button class="link" id="copyBtn" title="Copy a link to this series">Copy link</button></div>
   <ol id="list"></ol>
 
   <details>
@@ -102,25 +104,27 @@ function parseSpec(spec) {
   return out;
 }
 
-// Settings are kept in a cookie (1 year) and mirrored to localStorage; whichever survives is used.
-const cookieName = key => key.replace(/\W/g, '_');
-function readCookie(key) {
-  const m = document.cookie.match(new RegExp('(?:^|; )' + cookieName(key) + '=([^;]*)'));
-  return m ? decodeURIComponent(m[1]) : null;
-}
-function load(key, fallback) {
-  const c = readCookie(key);
-  if (c !== null) return c;
-  try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; }
-}
-function save(key, val) {
-  document.cookie = `${cookieName(key)}=${encodeURIComponent(val)}; max-age=31536000; path=${location.pathname.replace(/[^/]*$/, '')}; SameSite=Lax` + (location.protocol === 'https:' ? '; Secure' : '');
-  try { localStorage.setItem(key, val); } catch {}
-}
+function load(key, fallback) { try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; } }
+function save(key, val) { try { localStorage.setItem(key, val); } catch {} }
 
-let spec = load('timerz.spec', DEFAULT_SPEC);
-let timers;
-try { timers = parseSpec(spec); } catch { spec = DEFAULT_SPEC; timers = parseSpec(spec); }
+// Remove cookies left by an earlier version that stored settings in cookies.
+for (const name of ['timerz_spec', 'timerz_autoNext'])
+  document.cookie = `${name}=; max-age=0; path=${location.pathname.replace(/[^/]*$/, '')}`;
+
+// Shareable address: ?s=<series>. It takes precedence over the saved series, and the
+// address bar is kept in step with the current series so it can be copied or bookmarked.
+const compact = s => s.replace(/\s+/g, '');
+function shareUrl() {
+  return location.origin + location.pathname + '?s=' + encodeURIComponent(compact(spec)).replace(/%2C/gi, ',');
+}
+function syncUrl() { try { history.replaceState(null, '', shareUrl()); } catch {} }
+
+let spec, timers;
+const urlSpec = new URLSearchParams(location.search).get('s');
+for (const candidate of [urlSpec, load('timerz.spec', null), DEFAULT_SPEC]) {
+  if (!candidate) continue;
+  try { timers = parseSpec(candidate); spec = candidate; break; } catch {}
+}
 
 // state: idle (before timer idx), running, paused, finished (timer idx done)
 let idx = 0, state = 'idle', endAt = 0, remainingMs = 0, tick = null;
@@ -297,7 +301,7 @@ $('list').onclick = e => {
 function apply(newSpec) {
   try {
     const t = parseSpec(newSpec);
-    timers = t; spec = newSpec; save('timerz.spec', spec);
+    timers = t; spec = newSpec; save('timerz.spec', spec); syncUrl();
     $('err').textContent = '';
     $('spec').value = spec;
     reset();
@@ -310,7 +314,23 @@ $('defaultBtn').onclick = () => apply(DEFAULT_SPEC);
 $('autoNext').checked = load('timerz.autoNext', '0') === '1';
 $('autoNext').onchange = () => save('timerz.autoNext', $('autoNext').checked ? '1' : '0');
 
+$('copyBtn').onclick = async () => {
+  const url = shareUrl();
+  let ok = false;
+  try { await navigator.clipboard.writeText(url); ok = true; } catch {
+    // Fallback for browsers without the async clipboard API.
+    const ta = Object.assign(document.createElement('textarea'), { value: url });
+    document.body.appendChild(ta); ta.select();
+    try { ok = document.execCommand('copy'); } catch {}
+    ta.remove();
+  }
+  $('copyBtn').textContent = ok ? 'Copied ✓' : 'Copy failed';
+  clearTimeout($('copyBtn')._t);
+  $('copyBtn')._t = setTimeout(() => { $('copyBtn').textContent = 'Copy link'; }, 1500);
+};
+
 $('spec').value = spec;
+syncUrl();
 renderList(); render();
 </script>
 </body>
