@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Timerz</title>
+<style>
+  :root { --bg: #f7f7f5; --fg: #1d1d1f; --muted: #777; --accent: #2563eb; --warn-bg: #ffd6df; --warn-fg: #c1121f; --done-bg: #d9f2dc; --card: #fff; --border: #ddd; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--fg); transition: background .4s; }
+  body.warn { background: var(--warn-bg); }
+  body.done { background: var(--done-bg); }
+  main { max-width: 640px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 1.1rem; margin: 0 0 16px; color: var(--muted); font-weight: 600; }
+  .status { text-align: center; color: var(--muted); font-size: 1.1rem; min-height: 1.4em; }
+  .clock { text-align: center; font-size: clamp(4rem, 22vw, 9rem); font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; margin: 8px 0; transition: color .4s; }
+  body.warn .clock { color: var(--warn-fg); }
+  .bar { height: 8px; background: #0001; border-radius: 4px; overflow: hidden; margin-bottom: 20px; }
+  .bar > div { height: 100%; width: 0; background: var(--accent); }
+  body.warn .bar > div { background: var(--warn-fg); }
+  .controls { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-bottom: 28px; }
+  button { font: inherit; font-size: 1.05rem; padding: 12px 22px; border-radius: 10px; border: 1px solid var(--border); background: var(--card); color: var(--fg); cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; min-width: 180px; }
+  button:disabled { opacity: .4; cursor: default; }
+  ol { list-style: none; padding: 0; margin: 0 0 24px; display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; }
+  li { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; font-size: .85rem; text-align: center; font-variant-numeric: tabular-nums; }
+  li .n { color: var(--muted); font-size: .75rem; display: block; }
+  li.past { opacity: .4; text-decoration: line-through; }
+  li.current { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); font-weight: 600; }
+  details { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; }
+  summary { cursor: pointer; font-weight: 600; }
+  label { display: block; margin: 12px 0 6px; font-size: .9rem; color: var(--muted); }
+  input[type=text] { width: 100%; font: inherit; font-family: ui-monospace, monospace; padding: 10px; border-radius: 8px; border: 1px solid var(--border); }
+  .row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .row button { font-size: .9rem; padding: 8px 14px; }
+  .err { color: var(--warn-fg); font-size: .9rem; min-height: 1.2em; margin-top: 6px; }
+  .hint { font-size: .85rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Timerz</h1>
+  <div class="status" id="status"></div>
+  <div class="clock" id="clock">00:00</div>
+  <div class="bar"><div id="bar"></div></div>
+  <div class="controls">
+    <button class="primary" id="mainBtn">Start</button>
+    <button id="pauseBtn" disabled>Pause</button>
+    <button id="resetBtn">Reset</button>
+  </div>
+
+  <ol id="list"></ol>
+
+  <details>
+    <summary>Edit series</summary>
+    <label for="spec">Durations in minutes. <code>3x(20,5)</code> repeats a group; decimals allowed (0.5 = 30s).</label>
+    <input type="text" id="spec" spellcheck="false">
+    <div class="err" id="err"></div>
+    <div class="row">
+      <button id="applyBtn">Apply</button>
+      <button id="defaultBtn">Restore default</button>
+    </div>
+    <p class="hint">Warning turns on when 1/5 of the current timer remains.</p>
+  </details>
+</main>
+
+<script>
+const DEFAULT_SPEC = '3x(20,5), 4x(5,2)';
+const $ = id => document.getElementById(id);
+
+// Parse "3x(20,5), 4x(5,2), 10" -> [20,5,20,5,20,5,5,2,...] (minutes)
+function parseSpec(spec) {
+  const out = [];
+  const re = /\s*(?:(\d+)\s*[x×*]\s*\(([^)]*)\)|(\d*\.?\d+))\s*(?:,|$)/y;
+  let pos = 0;
+  spec = spec.trim();
+  if (!spec) throw new Error('Empty series');
+  while (pos < spec.length) {
+    re.lastIndex = pos;
+    const m = re.exec(spec);
+    if (!m || m[0] === '') throw new Error('Could not read near: "' + spec.slice(pos, pos + 12) + '"');
+    if (m[3] !== undefined) out.push(+m[3]);
+    else {
+      const group = m[2].split(',').map(s => s.trim()).filter(Boolean).map(Number);
+      if (!group.length || group.some(n => !(n > 0))) throw new Error('Bad group: (' + m[2] + ')');
+      for (let i = 0; i < +m[1]; i++) out.push(...group);
+    }
+    pos = re.lastIndex;
+  }
+  if (out.some(n => !(n > 0))) throw new Error('Durations must be positive');
+  return out;
+}
+
+function load(key, fallback) { try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; } }
+function save(key, val) { try { localStorage.setItem(key, val); } catch {} }
+
+let spec = load('timerz.spec', DEFAULT_SPEC);
+let timers;
+try { timers = parseSpec(spec); } catch { spec = DEFAULT_SPEC; timers = parseSpec(spec); }
+
+// state: idle (before timer idx), running, paused, finished (timer idx done)
+let idx = 0, state = 'idle', endAt = 0, remainingMs = 0, tick = null;
+
+const fmt = ms => {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60;
+  return (h ? h + ':' + String(m).padStart(2, '0') : String(m).padStart(2, '0')) + ':' + String(sec).padStart(2, '0');
+};
+const fmtMin = m => m >= 1 && Number.isInteger(m) ? m + 'm' : fmt(m * 60000);
+const totalMs = () => timers[idx] * 60000;
+
+function renderList() {
+  $('list').innerHTML = timers.map((m, i) => {
+    const cls = i < idx || (i === idx && state === 'finished') ? 'past' : i === idx && state !== 'idle' ? 'current' : '';
+    return `<li class="${cls}"><span class="n">#${i + 1}</span>${fmtMin(m)}</li>`;
+  }).join('');
+}
+
+function render() {
+  const allDone = state === 'finished' && idx === timers.length - 1;
+  let left = state === 'running' ? endAt - Date.now() : state === 'paused' ? remainingMs : state === 'finished' ? 0 : totalMs();
+  const total = totalMs();
+  const warn = (state === 'running' || state === 'paused') && left <= total / 5;
+
+  document.body.classList.toggle('warn', warn);
+  document.body.classList.toggle('done', state === 'finished');
+  $('clock').textContent = fmt(left);
+  $('bar').style.width = (100 * (1 - left / total)) + '%';
+  document.title = (state === 'running' || state === 'paused' ? fmt(left) + ' · ' : '') + 'Timerz';
+
+  const n = `Timer ${idx + 1} of ${timers.length}`;
+  $('status').textContent =
+    state === 'idle' ? (idx === 0 ? `Ready · ${timers.length} timers` : `Next: ${n}`) :
+    state === 'running' ? n + (warn ? ' · almost done' : '') :
+    state === 'paused' ? n + ' · paused' :
+    allDone ? 'All timers done 🎉' : `Timer ${idx + 1} done`;
+
+  const mb = $('mainBtn');
+  if (state === 'idle') { mb.textContent = idx === 0 ? 'Start' : `Start #${idx + 1}`; mb.disabled = false; }
+  else if (state === 'finished') { mb.textContent = allDone ? 'Done' : `Start next (${fmtMin(timers[idx + 1])})`; mb.disabled = allDone; }
+  else { mb.textContent = 'Running…'; mb.disabled = true; }
+
+  $('pauseBtn').disabled = !(state === 'running' || state === 'paused');
+  $('pauseBtn').textContent = state === 'paused' ? 'Resume' : 'Pause';
+}
+
+function startTimer() {
+  endAt = Date.now() + totalMs();
+  state = 'running';
+  clearInterval(tick);
+  tick = setInterval(update, 200);
+  renderList(); render();
+}
+
+function update() {
+  if (state === 'running' && Date.now() >= endAt) {
+    state = 'finished';
+    clearInterval(tick);
+    beep();
+    renderList();
+  }
+  render();
+}
+
+let audio;
+function beep() {
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    [0, 0.35, 0.7].forEach(t => {
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.frequency.value = 880; o.connect(g); g.connect(audio.destination);
+      const s = audio.currentTime + t;
+      g.gain.setValueAtTime(0.0001, s);
+      g.gain.exponentialRampToValueAtTime(0.3, s + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, s + 0.25);
+      o.start(s); o.stop(s + 0.3);
+    });
+  } catch {}
+}
+
+$('mainBtn').onclick = () => {
+  // create/resume audio context on a user gesture so the end beep can play
+  try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch {}
+  if (state === 'finished') idx++;
+  startTimer();
+};
+
+$('pauseBtn').onclick = () => {
+  if (state === 'running') { remainingMs = endAt - Date.now(); state = 'paused'; clearInterval(tick); }
+  else if (state === 'paused') { endAt = Date.now() + remainingMs; state = 'running'; tick = setInterval(update, 200); }
+  render();
+};
+
+function reset() { clearInterval(tick); idx = 0; state = 'idle'; renderList(); render(); }
+$('resetBtn').onclick = () => { if (state === 'idle' && idx === 0 || confirm('Reset the whole series?')) reset(); };
+
+function apply(newSpec) {
+  try {
+    const t = parseSpec(newSpec);
+    timers = t; spec = newSpec; save('timerz.spec', spec);
+    $('err').textContent = '';
+    $('spec').value = spec;
+    reset();
+  } catch (e) { $('err').textContent = e.message; }
+}
+$('applyBtn').onclick = () => apply($('spec').value);
+$('spec').onkeydown = e => { if (e.key === 'Enter') apply($('spec').value); };
+$('defaultBtn').onclick = () => apply(DEFAULT_SPEC);
+
+$('spec').value = spec;
+renderList(); render();
+</script>
+</body>
+</html>
