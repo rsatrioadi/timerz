@@ -18,12 +18,16 @@
   .bar { height: 8px; background: #0001; border-radius: 4px; overflow: hidden; margin-bottom: 20px; }
   .bar > div { height: 100%; width: 0; background: var(--accent); }
   body.warn .bar > div { background: var(--warn-fg); }
-  .controls { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-bottom: 28px; }
+  .controls { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-bottom: 8px; }
+  .confirm { text-align: center; min-height: 1.4em; margin-bottom: 16px; font-weight: 600; color: var(--warn-fg); }
+  button.armed { border-color: var(--warn-fg); color: var(--warn-fg); }
   button { font: inherit; font-size: 1.05rem; padding: 12px 22px; border-radius: 10px; border: 1px solid var(--border); background: var(--card); color: var(--fg); cursor: pointer; }
   button.primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; min-width: 180px; }
   button:disabled { opacity: .4; cursor: default; }
   ol { list-style: none; padding: 0; margin: 0 0 24px; display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; }
-  li { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; font-size: .85rem; text-align: center; font-variant-numeric: tabular-nums; }
+  li { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; font-size: .85rem; text-align: center; font-variant-numeric: tabular-nums; cursor: pointer; user-select: none; }
+  li:hover { border-color: var(--accent); }
+  li.armed { border-color: var(--warn-fg); box-shadow: 0 0 0 2px var(--warn-fg); opacity: 1; }
   li .n { color: var(--muted); font-size: .75rem; display: block; }
   li.past { opacity: .4; text-decoration: line-through; }
   li.current { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); font-weight: 600; }
@@ -48,6 +52,7 @@
     <button id="pauseBtn" disabled>Pause</button>
     <button id="resetBtn">Reset</button>
   </div>
+  <div class="confirm" id="confirm"></div>
 
   <ol id="list"></ol>
 
@@ -112,7 +117,8 @@ const totalMs = () => timers[idx] * 60000;
 function renderList() {
   $('list').innerHTML = timers.map((m, i) => {
     const cls = i < idx || (i === idx && state === 'finished') ? 'past' : i === idx && state !== 'idle' ? 'current' : '';
-    return `<li class="${cls}"><span class="n">#${i + 1}</span>${fmtMin(m)}</li>`;
+    const armed = pending && pending.key === 'box' + i ? ' armed' : '';
+    return `<li class="${cls}${armed}" data-i="${i}" title="Jump to timer #${i + 1}"><span class="n">#${i + 1}</span>${fmtMin(m)}</li>`;
   }).join('');
 }
 
@@ -181,6 +187,7 @@ function beep() {
 $('mainBtn').onclick = () => {
   // create/resume audio context on a user gesture so the end beep can play
   try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch {}
+  clearPending();
   if (state === 'finished') idx++;
   startTimer();
 };
@@ -191,8 +198,42 @@ $('pauseBtn').onclick = () => {
   render();
 };
 
-function reset() { clearInterval(tick); idx = 0; state = 'idle'; renderList(); render(); }
-$('resetBtn').onclick = () => { if (state === 'idle' && idx === 0 || confirm('Reset the whole series?')) reset(); };
+// Two-tap confirmation: first tap arms `key` and shows `msg`; a second tap on the same key within 4s runs `action`.
+let pending = null;
+function confirmTap(key, msg, action) {
+  if (pending && pending.key === key) { clearPending(); action(); return; }
+  clearPending();
+  pending = { key, timer: setTimeout(() => { clearPending(); }, 4000) };
+  $('confirm').textContent = msg;
+  $('resetBtn').classList.toggle('armed', key === 'reset');
+  renderList();
+}
+function clearPending() {
+  if (pending) clearTimeout(pending.timer);
+  pending = null;
+  $('confirm').textContent = '';
+  $('resetBtn').classList.remove('armed');
+  renderList();
+}
+
+function jumpTo(i) { clearInterval(tick); idx = i; state = 'idle'; renderList(); render(); }
+function reset() { jumpTo(0); }
+
+// Confirmation is only needed when there's progress to lose.
+const hasProgress = () => state === 'running' || state === 'paused' || state === 'finished' || idx !== 0;
+
+$('resetBtn').onclick = () => {
+  if (!hasProgress()) { clearPending(); return; }
+  confirmTap('reset', 'Tap Reset again to restart the whole series', reset);
+};
+
+$('list').onclick = e => {
+  const li = e.target.closest('li[data-i]');
+  if (!li) return;
+  const i = +li.dataset.i;
+  if (state === 'running' || state === 'paused') confirmTap('box' + i, `Tap #${i + 1} again to jump to it`, () => jumpTo(i));
+  else { clearPending(); jumpTo(i); }
+};
 
 function apply(newSpec) {
   try {
