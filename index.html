@@ -146,6 +146,7 @@ function render() {
   else if (state === 'finished') { mb.textContent = allDone ? 'Done' : `Start next (${fmtMin(timers[idx + 1])})`; mb.disabled = allDone; }
   else { mb.textContent = 'Running…'; mb.disabled = true; }
 
+  syncWakeLock();
   $('pauseBtn').disabled = !(state === 'running' || state === 'paused');
   $('pauseBtn').textContent = state === 'paused' ? 'Resume' : 'Pause';
 }
@@ -167,6 +168,28 @@ function update() {
   }
   render();
 }
+
+// Keep the screen awake while a timer is running (Screen Wake Lock API; needs HTTPS).
+// The browser drops the lock when the tab is hidden, so re-request it when the tab is visible again.
+let wakeLock = null, wakeLockPending = false;
+function syncWakeLock() {
+  const want = state === 'running' && document.visibilityState === 'visible';
+  if (want && !wakeLock && !wakeLockPending && 'wakeLock' in navigator) {
+    wakeLockPending = true;
+    navigator.wakeLock.request('screen')
+      .then(lock => {
+        wakeLock = lock;
+        lock.addEventListener('release', () => { if (wakeLock === lock) wakeLock = null; });
+        if (state !== 'running') syncWakeLock(); // state changed while waiting
+      })
+      .catch(() => {})
+      .finally(() => { wakeLockPending = false; });
+  } else if (!want && wakeLock) {
+    const lock = wakeLock; wakeLock = null;
+    lock.release().catch(() => {});
+  }
+}
+document.addEventListener('visibilitychange', syncWakeLock);
 
 let audio;
 function beep() {
