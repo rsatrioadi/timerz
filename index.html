@@ -19,6 +19,8 @@
   .bar > div { height: 100%; width: 0; background: var(--accent); }
   body.warn .bar > div { background: var(--warn-fg); }
   .controls { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-bottom: 8px; }
+  .opt { display: flex; justify-content: center; align-items: center; gap: 8px; margin: 12px 0 4px; cursor: pointer; user-select: none; }
+  .opt input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); cursor: pointer; }
   .confirm { text-align: center; min-height: 1.4em; margin-bottom: 16px; font-weight: 600; color: var(--warn-fg); }
   button.armed { border-color: var(--warn-fg); color: var(--warn-fg); }
   button { font: inherit; font-size: 1.05rem; padding: 12px 22px; border-radius: 10px; border: 1px solid var(--border); background: var(--card); color: var(--fg); cursor: pointer; }
@@ -52,6 +54,7 @@
     <button id="pauseBtn" disabled>Pause</button>
     <button id="resetBtn">Reset</button>
   </div>
+  <label class="opt"><input type="checkbox" id="autoNext"> Auto-start next timer</label>
   <div class="confirm" id="confirm"></div>
 
   <ol id="list"></ol>
@@ -164,6 +167,8 @@ function update() {
     state = 'finished';
     clearInterval(tick);
     beep();
+    // Checked at each completion, so toggling it mid-timer takes effect at the end of that timer.
+    if ($('autoNext').checked && idx < timers.length - 1) { idx++; startTimer(); return; }
     renderList();
   }
   render();
@@ -270,6 +275,9 @@ function apply(newSpec) {
 $('applyBtn').onclick = () => apply($('spec').value);
 $('spec').onkeydown = e => { if (e.key === 'Enter') apply($('spec').value); };
 $('defaultBtn').onclick = () => apply(DEFAULT_SPEC);
+
+$('autoNext').checked = load('timerz.autoNext', '0') === '1';
+$('autoNext').onchange = () => save('timerz.autoNext', $('autoNext').checked ? '1' : '0');
 
 $('spec').value = spec;
 renderList(); render();
