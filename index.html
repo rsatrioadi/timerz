@@ -52,6 +52,7 @@
   <div class="controls">
     <button class="primary" id="mainBtn">Start</button>
     <button id="pauseBtn" disabled>Pause</button>
+    <button id="completeBtn" disabled title="Finish the current timer now">Complete</button>
     <button id="resetBtn">Reset</button>
   </div>
   <label class="opt"><input type="checkbox" id="autoNext"> Auto-start next timer</label>
@@ -150,7 +151,7 @@ function render() {
   else { mb.textContent = 'Running…'; mb.disabled = true; }
 
   syncWakeLock();
-  $('pauseBtn').disabled = !(state === 'running' || state === 'paused');
+  $('pauseBtn').disabled = $('completeBtn').disabled = !(state === 'running' || state === 'paused');
   $('pauseBtn').textContent = state === 'paused' ? 'Resume' : 'Pause';
 }
 
@@ -163,15 +164,18 @@ function startTimer() {
 }
 
 function update() {
-  if (state === 'running' && Date.now() >= endAt) {
-    state = 'finished';
-    clearInterval(tick);
-    beep();
-    // Checked at each completion, so toggling it mid-timer takes effect at the end of that timer.
-    if ($('autoNext').checked && idx < timers.length - 1) { idx++; startTimer(); return; }
-    renderList();
-  }
+  if (state === 'running' && Date.now() >= endAt) { complete(true); return; }
   render();
+}
+
+// Finish the current timer, either because it ran out (beep) or because Complete was pressed.
+function complete(withBeep) {
+  state = 'finished';
+  clearInterval(tick);
+  if (withBeep) beep();
+  // Checked at each completion, so toggling it mid-timer takes effect at the end of that timer.
+  if ($('autoNext').checked && idx < timers.length - 1) { idx++; startTimer(); return; }
+  renderList(); render();
 }
 
 // Keep the screen awake while a timer is running (Screen Wake Lock API; needs HTTPS).
@@ -224,6 +228,12 @@ $('pauseBtn').onclick = () => {
   if (state === 'running') { remainingMs = endAt - Date.now(); state = 'paused'; clearInterval(tick); }
   else if (state === 'paused') { endAt = Date.now() + remainingMs; state = 'running'; tick = setInterval(update, 200); }
   render();
+};
+
+$('completeBtn').onclick = () => {
+  if (state !== 'running' && state !== 'paused') return;
+  clearPending();
+  complete(false);
 };
 
 // Two-tap confirmation: first tap arms `key` and shows `msg`; a second tap on the same key within 4s runs `action`.
