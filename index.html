@@ -26,6 +26,7 @@
   button { font: inherit; font-size: 1.05rem; padding: 12px 22px; border-radius: 10px; border: 1px solid var(--border); background: var(--card); color: var(--fg); cursor: pointer; }
   button.primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; min-width: 180px; }
   button:disabled { opacity: .4; cursor: default; }
+  .total { font-size: .8rem; color: var(--muted); margin: 0 0 6px; }
   ol { list-style: none; padding: 0; margin: 0 0 24px; display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; }
   li { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; font-size: .85rem; text-align: center; font-variant-numeric: tabular-nums; cursor: pointer; user-select: none; }
   li:hover { border-color: var(--accent); }
@@ -58,6 +59,7 @@
   <label class="opt"><input type="checkbox" id="autoNext"> Auto-start next timer</label>
   <div class="confirm" id="confirm"></div>
 
+  <div class="total" id="total"></div>
   <ol id="list"></ol>
 
   <details>
@@ -118,7 +120,13 @@ const fmt = ms => {
 const fmtMin = m => m >= 1 && Number.isInteger(m) ? m + 'm' : fmt(m * 60000);
 const totalMs = () => timers[idx] * 60000;
 
+function fmtTotal(min) {
+  const s = Math.round(min * 60), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60;
+  return [h && h + 'h', m && m + 'm', sec && sec + 's'].filter(Boolean).join(' ') || '0m';
+}
+
 function renderList() {
+  $('total').textContent = `${timers.length} timers · ${fmtTotal(timers.reduce((a, b) => a + b, 0))} total`;
   $('list').innerHTML = timers.map((m, i) => {
     const cls = i < idx || (i === idx && state === 'finished') ? 'past' : i === idx && state !== 'idle' ? 'current' : '';
     const armed = pending && pending.key === 'box' + i ? ' armed' : '';
