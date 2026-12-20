@@ -4,6 +4,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Timerz</title>
+<meta name="description" content="Sequential interval timer">
+<meta name="theme-color" content="#f7f7f5">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="icons/favicon-16.png">
+<!-- iOS / iPadOS (16 and earlier ignore manifest icons and use these) -->
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
+<link rel="apple-touch-icon" sizes="167x167" href="icons/apple-touch-icon-167.png">
+<link rel="apple-touch-icon" sizes="152x152" href="icons/apple-touch-icon-152.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Timerz">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <style>
   :root { --bg: #f7f7f5; --fg: #1d1d1f; --muted: #777; --accent: #2563eb; --warn-bg: #ffd6df; --warn-fg: #c1121f; --done-bg: #d9f2dc; --card: #fff; --border: #ddd; }
   * { box-sizing: border-box; }
@@ -78,6 +93,10 @@
 </main>
 
 <script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+
 const DEFAULT_SPEC = '3x(20,5), 4x(5,2)';
 const $ = id => document.getElementById(id);
 
